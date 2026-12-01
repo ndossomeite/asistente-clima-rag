@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Asistente clima</title>
+<style>
+:root{--bg:#eef3f1;--panel:#fbfdfc;--ink:#14262b;--muted:#566b6f;--line:#cfdcd8;--accent:#0f6e6e;--accent-ink:#fff;--warn:#9a3412;--warn-bg:#fdf0e6}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1b1e;--panel:#162529;--ink:#e6f0ee;--muted:#9bb2b5;--line:#2a4045;--accent:#5fc4bd;--accent-ink:#0f1b1e;--warn:#f4b27c;--warn-bg:#2b2018}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Segoe UI",system-ui,sans-serif}
+header{max-width:1080px;margin:0 auto;padding:40px 20px 8px}
+h1{font:600 2.2rem/1.1 Georgia,"Times New Roman",serif;margin:0 0 8px}
+header p{margin:0;color:var(--muted);max-width:60ch}
+main{max-width:1080px;margin:0 auto;padding:20px;display:grid;grid-template-columns:1.6fr 1fr;gap:20px}
+@media (max-width:820px){main{grid-template-columns:1fr}}
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:22px}
+h2{font:600 1.15rem Georgia,serif;margin:0 0 14px}
+textarea{width:100%;min-height:92px;resize:vertical;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+textarea:focus,button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.fila{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}
+button{font:inherit;cursor:pointer}
+#enviar{background:var(--accent);color:var(--accent-ink);border:0;border-radius:8px;padding:10px 20px;font-weight:600}
+#enviar:disabled{opacity:.6;cursor:wait}
+.ejemplos{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.ejemplos button{background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:.9rem}
+.ejemplos button:hover{border-color:var(--accent)}
+#resultado{margin-top:20px}
+.respuesta{border-left:4px solid var(--accent);padding:4px 0 4px 14px;white-space:pre-wrap}
+.fuentes{margin-top:12px;color:var(--muted);font-size:.9rem}
+.fuentes span{display:inline-block;border:1px solid var(--line);border-radius:6px;padding:1px 8px;margin:0 6px 4px 0;color:var(--ink)}
+.error{background:var(--warn-bg);color:var(--warn);border-radius:8px;padding:12px 14px}
+dl{margin:0;display:grid;grid-template-columns:1fr auto;gap:8px 12px}
+dt{color:var(--muted)}dd{margin:0;font-weight:600;text-align:right}
+h3{font-size:1rem;margin:20px 0 8px}
+ul{margin:0;padding-left:18px;color:var(--muted);font-size:.92rem}
+.nota{margin-top:16px;color:var(--muted);font-size:.85rem}
+</style>
+</head>
+<body>
+<header>
+  <h1>Asistente clima</h1>
+  <p>Pregunta sobre olas de calor, ahorro energético, energía solar o cambio climático. Responde solo con los documentos del proyecto.</p>
+</header>
+<main>
+  <section>
+    <h2>Haz una pregunta</h2>
+    <textarea id="pregunta" maxlength="500" placeholder="Por ejemplo: ¿A qué temperatura conviene poner el aire acondicionado?"></textarea>
+    <div class="fila"><button id="enviar">Preguntar</button><span id="estado" aria-live="polite"></span></div>
+    <div class="ejemplos" id="ejemplos"></div>
+    <div id="resultado" aria-live="polite"></div>
+  </section>
+  <section>
+    <h2>Datos de ejemplo</h2>
+    <div id="datos">Cargando…</div>
+    <p class="nota">Datos sintéticos de ejemplo, no son datos oficiales.</p>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const EJEMPLOS = ["¿A qué temperatura conviene poner el aire acondicionado?","¿Qué hacer durante una ola de calor?","¿Para qué sirven las baterías solares?","¿Qué causa el cambio climático?"];
+
+EJEMPLOS.forEach(t => {
+  const b = document.createElement("button");
+  b.textContent = t;
+  b.onclick = () => { $("pregunta").value = t; preguntar(); };
+  $("ejemplos").appendChild(b);
+});
+
+function mostrarError(msg){
+  const d = document.createElement("div");
+  d.className = "error"; d.textContent = msg;
+  $("resultado").replaceChildren(d);
+}
+
+async function preguntar(){
+  const texto = $("pregunta").value.trim();
+  if (texto.length < 3) { mostrarError("Escribe una pregunta de al menos 3 caracteres."); return; }
+  $("enviar").disabled = true; $("estado").textContent = "Buscando respuesta…";
+  try {
+    const r = await fetch("/preguntar", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({pregunta:texto})});
+    if (r.status === 503) { mostrarError("El modelo no responde. Arranca Ollama con «ollama serve» y vuelve a intentarlo."); return; }
+    if (!r.ok) { mostrarError("No se pudo procesar la pregunta (código " + r.status + ")."); return; }
+    const j = await r.json();
+    const resp = document.createElement("div"); resp.className = "respuesta"; resp.textContent = j.respuesta;
+    const wrap = document.createDocumentFragment(); wrap.appendChild(resp);
+    if (j.fuentes.length) {
+      const f = document.createElement("div"); f.className = "fuentes"; f.append("Fuentes: ");
+      j.fuentes.forEach(s => { const sp = document.createElement("span"); sp.textContent = s; f.appendChild(sp); });
+      wrap.appendChild(f);
+    }
+    $("resultado").replaceChildren(wrap);
+  } catch (e) {
+    mostrarError("No se pudo conectar con la API. Comprueba que sigue en marcha.");
+  } finally {
+    $("enviar").disabled = false; $("estado").textContent = "";
+  }
+}
+$("enviar").onclick = preguntar;
+$("pregunta").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) preguntar(); });
+
+async function cargarDatos(){
+  const cont = $("datos");
+  try {
+    const r = await fetch("/datos/resumen");
+    if (!r.ok) { cont.textContent = "No se encontró el CSV de datos."; return; }
+    const d = await r.json();
+    const filas = [["Filas válidas", d.filas_validas],["Filas con error", d.filas_con_error]];
+    if (d.filas_validas) filas.push(["Temperatura media", d.temperatura_media_c + " °C"],["Máxima", d.temperatura_max_c + " °C"],["Mínima", d.temperatura_min_c + " °C"],["Consumo total", d.consumo_total_kwh + " kWh"]);
+    const dl = document.createElement("dl");
+    filas.forEach(([k,v]) => { const a = document.createElement("dt"); a.textContent = k; const b = document.createElement("dd"); b.textContent = v; dl.append(a,b); });
+    cont.replaceChildren(dl);
+    if (d.errores.length) {
+      const h = document.createElement("h3"); h.textContent = "Filas rechazadas";
+      const ul = document.createElement("ul");
+      d.errores.forEach(e => { const li = document.createElement("li"); li.textContent = "Línea " + e.linea + ": " + e.error.replace("Value error, ",""); ul.appendChild(li); });
+      cont.append(h, ul);
+    }
+  } catch (e) { cont.textContent = "No se pudieron cargar los datos."; }
+}
+cargarDatos();
+</script>
+</body>
+</html>
